@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Keypad Soundboard</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{--bg:#e9ebf3;--panel:#fff;--ink:#141a2e;--mut:#6a7188;--pad:#f3f4f9;--edge:#dde0ec;--acc:#6c4bff;--on:#ff5d73;--sh:0 1px 2px rgba(20,26,50,.06),0 12px 32px rgba(20,26,50,.07);
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -22,6 +23,9 @@ button,select,input{font:inherit;color:inherit}
 .btn:hover{border-color:var(--acc)}.btn:active{transform:scale(.97)}
 .btn.stop{background:var(--on);color:#fff;border-color:var(--on);font-weight:600}
 .btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.status{font-size:.82rem;color:var(--mut);padding:6px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--edge)}
+.status.ok{color:#12b5a6;border-color:#12b5a6}
+.status.err{color:var(--on);border-color:var(--on)}
 .tabs{display:flex;width:max-content;max-width:100%;background:var(--edge);padding:4px;border-radius:999px;gap:2px;margin-bottom:12px}
 .tabs .tab{border:0;background:transparent;box-shadow:none;border-radius:999px;padding:7px 18px;color:var(--mut)}
 .tabs .tab.cur{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.18)}
@@ -64,6 +68,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
   <button class="btn" id="theme">สลับโหมดมืด/สว่าง</button>
   <select id="out" title="อุปกรณ์เสียงออก"><option value="">เสียงออก: ค่าเริ่มต้น</option></select>
   <button class="btn" id="devs">แสดงชื่ออุปกรณ์</button>
+  <span class="status" id="syncStatus">กำลังเตรียมระบบ...</span>
 </div>
 <div class="tabs" id="tabs"></div>
 <div class="board" id="board"></div>
@@ -80,9 +85,25 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
   <button class="btn" id="load">โหลดไฟล์เสียง</button>
   <button class="btn" id="clear">ล้างเสียงปุ่มนี้</button>
   <input type="file" id="file" accept="audio/*" hidden>
-  <p class="hint">ไฟล์ที่โหลดและการตั้งค่าจะถูกเก็บไว้ในเบราว์เซอร์นี้ (ถ้าเบราว์เซอร์อนุญาต) มี 4 ชุดเสียง A-D ชุด A มีเสียงตัวอย่างที่ปุ่ม Q W E R T และ A-L ถ้าจะส่งเสียงเข้าไมค์ในแอพคุย ให้ติดตั้ง virtual audio cable (เช่น VB-Cable) แล้วเลือกเป็นอุปกรณ์เสียงออก จากนั้นตั้งเป็นไมค์ในแอพนั้น</p>
+  <p class="hint">ไฟล์ที่อัปโหลดและการตั้งค่าจะถูกซิงก์ขึ้นคลาวด์อัตโนมัติ เปิดจากเครื่องอื่นก็เห็นเสียงเดียวกันทันที มี 4 ชุดเสียง A-D ชุด A มีเสียงตัวอย่างที่ปุ่ม Q W E R T และ A-L</p>
 </div>
 <script>
+// ====== ใส่ค่าจาก Supabase Project Settings > API ======
+const SUPABASE_URL = "sb_publishable_ONGOBZOcur2lhYfjqs6fug_17SduYEc";
+const SUPABASE_KEY = "sb_secret_q05wyrHmOA4s8D9ApiElvw_U1jlEeia";
+// ======================================================
+
+const useCloud = SUPABASE_URL.startsWith("http") && !SUPABASE_URL.includes("ใส่_");
+const sb = useCloud && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+const syncStatus = document.getElementById("syncStatus");
+const audioCache = new Map();
+const saveTimers = {};
+
+function setStatus(txt, state){
+  syncStatus.textContent = txt;
+  syncStatus.className = "status" + (state ? " " + state : "");
+}
+
 const ROWS=["1234567890","QWERTYUIOP","ASDFGHJKL","ZXCVBNM"];
 let ctx;const AC=()=>ctx||(ctx=new (window.AudioContext||window.webkitAudioContext)());
 const pads={};let sel=null;
@@ -106,7 +127,7 @@ function render(){
   board.innerHTML="";
   ROWS.forEach((r,ri)=>{const row=document.createElement("div");row.className="row";row.style.marginLeft=ri*18+"px";
     r.split("").forEach(k=>{
-      const p=pads[k]||(pads[k]={k,buf:null,raw:null,syn:null,name:"",mode:"once",vol:.8,fi:0,fo:0,ts:0,te:1,src:null});
+      const p=pads[k]||(pads[k]={k,buf:null,raw:null,url:null,syn:null,name:"",mode:"once",vol:.8,fi:0,fo:0,ts:0,te:1,src:null});
       const el=document.createElement("button");el.className="pad";el.dataset.k=k;
       el.innerHTML=`<span class="k">${k}</span><span class="n"></span>`;
       el.onpointerdown=e=>{e.preventDefault();select(k);down(k)};
@@ -135,17 +156,53 @@ function down(k){const p=pads[k];if(p.mode==="loop"&&p.src)stop(k,1);else play(k
 function up(k){if(pads[k].mode==="hold")stop(k,1);
   if(pads[k].mode==="once"&&!pads[k].src)pads[k].el.classList.remove("on")}
 
-async function loadFile(k,f){try{const raw=await f.arrayBuffer();const buf=await AC().decodeAudioData(raw.slice(0));
-  const p=pads[k];p.raw=raw;p.syn=null;p.ts=0;p.te=1;p.buf=buf;p.name=f.name.replace(/\.[^.]+$/,"").slice(0,24);paint(k);save(k);if(sel===k)select(k)}
-  catch(e){alert("เปิดไฟล์นี้ไม่ได้ ลองใช้ไฟล์ mp3, wav หรือ ogg")}}
+async function fetchAudio(url){
+  if(audioCache.has(url)) return audioCache.get(url);
+  const res = await fetch(url);
+  if(!res.ok) throw new Error("โหลดไฟล์เสียงไม่สำเร็จ");
+  const raw = await res.arrayBuffer();
+  audioCache.set(url, raw);
+  return raw;
+}
+
+async function loadFile(k,f){
+  try{
+    const raw=await f.arrayBuffer();
+    const buf=await AC().decodeAudioData(raw.slice(0));
+    const p=pads[k];
+    p.raw=raw;p.syn=null;p.ts=0;p.te=1;p.buf=buf;
+    p.name=f.name.replace(/\.[^.]+$/,"").slice(0,24);
+    paint(k);
+    if(sel===k)select(k);
+
+    if(sb){
+      setStatus("กำลังอัปโหลดเสียงปุ่ม "+k+"...");
+      const ext=(f.name.split(".").pop()||"mp3").replace(/[^a-zA-Z0-9]/g,"");
+      const path=`${cur}${k}_${Date.now()}.${ext}`;
+      const {error}=await sb.storage.from("sounds").upload(path, f, {upsert:true});
+      if(error) throw error;
+      const {data}=sb.storage.from("sounds").getPublicUrl(path);
+      p.url=data.publicUrl;
+      audioCache.set(p.url, raw);
+      await save(k, true);
+      setStatus("อัปโหลดและซิงก์แล้ว", "ok");
+    } else {
+      save(k, true);
+    }
+  }catch(e){
+    console.error(e);
+    if(sb) setStatus("อัปโหลดล้มเหลว", "err");
+    alert("เปิดหรืออัปโหลดไฟล์นี้ไม่ได้ ลองใช้ไฟล์ mp3, wav หรือ ogg");
+  }
+}
 
 fName.oninput=()=>{if(sel){pads[sel].name=fName.value;paint(sel);save(sel)}};
-fMode.onchange=()=>{if(sel){pads[sel].mode=fMode.value;save(sel)}};
+fMode.onchange=()=>{if(sel){pads[sel].mode=fMode.value;save(sel,true)}};
 fVol.oninput=()=>{if(!sel)return;const p=pads[sel];p.vol=+fVol.value;if(p.src)p.src.g.gain.value=p.vol};
-fVol.onchange=()=>{if(sel)save(sel)};
+fVol.onchange=()=>{if(sel)save(sel,true)};
 fFi.oninput=()=>{if(sel){pads[sel].fi=+fFi.value;vFi.textContent=fFi.value}};
 fFo.oninput=()=>{if(sel){pads[sel].fo=+fFo.value;vFo.textContent=fFo.value}};
-fFi.onchange=fFo.onchange=()=>{if(sel)save(sel)};
+fFi.onchange=fFo.onchange=()=>{if(sel)save(sel,true)};
 function drawWave(){const cv=wv,p=pads[sel],w=cv.clientWidth||600,h=110,r=devicePixelRatio||1;cv.width=w*r;cv.height=h*r;const x=cv.getContext("2d");x.scale(r,r);
   const st=getComputedStyle(document.documentElement),cs=n=>st.getPropertyValue(n).trim();
   if(!p||!p.buf){x.fillStyle=cs("--mut");x.font="14px sans-serif";x.textAlign="center";x.fillText("ยังไม่มีเสียงในปุ่มนี้",w/2,h/2);vTs.textContent=vTe.textContent=vTl.textContent="0.00";return}
@@ -158,13 +215,13 @@ let drag=null;
 function mv(e){const p=pads[sel],q=wv.getBoundingClientRect(),f=Math.min(1,Math.max(0,(e.clientX-q.left)/q.width));if(drag==="ts")p.ts=Math.min(f,p.te-.01);else p.te=Math.max(f,p.ts+.01);drawWave()}
 wv.onpointerdown=e=>{const p=pads[sel];if(!p||!p.buf)return;const q=wv.getBoundingClientRect(),f=(e.clientX-q.left)/q.width;drag=Math.abs(f-p.ts)<=Math.abs(f-p.te)?"ts":"te";wv.setPointerCapture(e.pointerId);mv(e)};
 wv.onpointermove=e=>{if(drag)mv(e)};
-wv.onpointerup=()=>{if(drag){drag=null;save(sel)}};
-rst.onclick=()=>{if(sel){pads[sel].ts=0;pads[sel].te=1;drawWave();save(sel)}};
+wv.onpointerup=()=>{if(drag){drag=null;save(sel,true)}};
+rst.onclick=()=>{if(sel){pads[sel].ts=0;pads[sel].te=1;drawWave();save(sel,true)}};
 prev.onclick=()=>{if(sel)play(sel)};
 addEventListener("resize",drawWave);
 load.onclick=()=>{if(sel)file.click()};
 file.onchange=()=>{if(sel&&file.files[0])loadFile(sel,file.files[0]);file.value=""};
-clear.onclick=()=>{if(!sel)return;const p=pads[sel];stop(sel);p.buf=null;p.raw=null;p.syn=null;p.ts=0;p.te=1;p.name="";paint(sel);save(sel);select(sel)};
+clear.onclick=()=>{if(!sel)return;const p=pads[sel];stop(sel);p.buf=null;p.raw=null;p.url=null;p.syn=null;p.ts=0;p.te=1;p.name="";paint(sel);save(sel,true);select(sel)};
 const stopAll=()=>Object.keys(pads).forEach(k=>stop(k,1));
 document.getElementById("stopAll").onclick=stopAll;
 document.getElementById("theme").onclick=()=>{const r=document.documentElement,d=matchMedia("(prefers-color-scheme: dark)").matches;
@@ -180,16 +237,114 @@ let cur=0,db=null;
 const SYN={};
 function openDb(){return new Promise(r=>{try{const q=indexedDB.open("kpsb",1);q.onupgradeneeded=()=>q.result.createObjectStore("p");q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}})}
 function idb(mode,fn){return new Promise(r=>{if(!db)return r(null);try{const t=db.transaction("p",mode),q=fn(t.objectStore("p"));t.oncomplete=()=>r(q&&q.result);t.onerror=t.onabort=()=>r(null)}catch(e){r(null)}})}
-function save(k){const p=pads[k];idb("readwrite",s=>s.put({raw:p.raw,name:p.name,mode:p.mode,vol:p.vol,fi:p.fi,fo:p.fo,ts:p.ts,te:p.te,syn:p.syn||null},cur+k))}
-async function switchBank(n){stopAll();cur=n;
-  for(const k of Object.keys(pads)){const p=pads[k];p.buf=null;p.raw=null;p.syn=null;p.name="";p.mode="once";p.vol=.8;p.fi=0;p.fo=0;p.ts=0;p.te=1;
-    const rec=await idb("readonly",s=>s.get(n+k));
-    if(rec){p.name=rec.name||"";p.mode=rec.mode||"once";p.vol=rec.vol??.8;p.fi=rec.fi||0;p.fo=rec.fo||0;p.ts=rec.ts||0;p.te=rec.te==null?1:rec.te;
-      if(rec.raw){try{p.buf=await AC().decodeAudioData(rec.raw.slice(0));p.raw=rec.raw}catch(e){}}
-      else if(rec.syn&&SYN[k]){p.buf=SYN[k].buf;p.syn=k}}
-    else if(n===0&&SYN[k]){p.buf=SYN[k].buf;p.name=SYN[k].name;p.syn=k}
-    paint(k)}
-  document.querySelectorAll(".tab").forEach((t,i)=>t.classList.toggle("cur",i===n));select(sel||"Q")}
+
+async function save(k, immediate=false){
+  const p=pads[k];
+  const id=cur+k;
+  idb("readwrite",s=>s.put({raw:p.raw,url:p.url,name:p.name,mode:p.mode,vol:p.vol,fi:p.fi,fo:p.fo,ts:p.ts,te:p.te,syn:p.syn||null},id));
+
+  if(!sb) return;
+  const push=async()=>{
+    const payload={
+      id, name:p.name, mode:p.mode, vol:p.vol, fi:p.fi, fo:p.fo, ts:p.ts, te:p.te,
+      syn:p.syn||null, audio_url:p.url||null, updated_at:new Date().toISOString()
+    };
+    const {error}=await sb.from("pads").upsert(payload);
+    if(error){console.error(error);setStatus("บันทึกขึ้นคลาวด์ไม่สำเร็จ","err");}
+    else setStatus("ออนไลน์ (ซิงก์แล้ว)","ok");
+  };
+  clearTimeout(saveTimers[id]);
+  if(immediate) await push();
+  else saveTimers[id]=setTimeout(push, 400);
+}
+
+async function applyCloudRecord(k, rec, bankIndex){
+  if(cur!==bankIndex) return;
+  const p=pads[k];
+  p.name=rec.name||"";
+  p.mode=rec.mode||"once";
+  p.vol=rec.vol??.8;
+  p.fi=rec.fi||0;
+  p.fo=rec.fo||0;
+  p.ts=rec.ts||0;
+  p.te=rec.te==null?1:rec.te;
+  p.url=rec.audio_url||null;
+  p.syn=rec.syn||null;
+
+  if(rec.audio_url){
+    try{
+      const raw=await fetchAudio(rec.audio_url);
+      if(cur!==bankIndex) return;
+      p.raw=raw;
+      p.buf=await AC().decodeAudioData(raw.slice(0));
+    }catch(e){console.error("โหลดเสียงปุ่ม "+k+" ไม่ได้:", e);p.buf=null;}
+  } else if(rec.syn && SYN[k]){
+    p.buf=SYN[k].buf;p.raw=null;
+  } else {
+    p.buf=null;p.raw=null;
+  }
+  paint(k);
+  if(sel===k) select(k);
+}
+
+async function switchBank(n){
+  stopAll();cur=n;
+  document.querySelectorAll(".tab").forEach((t,i)=>t.classList.toggle("cur",i===n));
+  for(const k of Object.keys(pads)){
+    const p=pads[k];
+    p.buf=null;p.raw=null;p.url=null;p.syn=null;p.name="";p.mode="once";p.vol=.8;p.fi=0;p.fo=0;p.ts=0;p.te=1;
+    paint(k);
+  }
+
+  if(sb){
+    setStatus("กำลังโหลดเสียงชุด "+["A","B","C","D"][n]+"...");
+    const {data, error}=await sb.from("pads").select("*").like("id", `${n}%`);
+    if(cur!==n) return;
+    if(error){
+      console.error(error);
+      setStatus("เชื่อมต่อคลาวด์ไม่ได้","err");
+    } else {
+      const map=Object.fromEntries((data||[]).map(r=>[r.id, r]));
+      await Promise.all(Object.keys(pads).map(async k=>{
+        const rec=map[n+k];
+        if(rec) await applyCloudRecord(k, rec, n);
+        else if(n===0 && SYN[k]){
+          const p=pads[k];p.buf=SYN[k].buf;p.name=SYN[k].name;p.syn=k;paint(k);
+        }
+      }));
+      if(cur===n) setStatus("ออนไลน์ (ซิงก์อัตโนมัติ)","ok");
+    }
+  } else {
+    setStatus("โหมดออฟไลน์ (ยังไม่ได้ใส่ Supabase Key)");
+    for(const k of Object.keys(pads)){
+      const p=pads[k];
+      const rec=await idb("readonly",s=>s.get(n+k));
+      if(rec){
+        p.name=rec.name||"";p.mode=rec.mode||"once";p.vol=rec.vol??.8;p.fi=rec.fi||0;p.fo=rec.fo||0;p.ts=rec.ts||0;p.te=rec.te==null?1:rec.te;
+        if(rec.raw){try{p.buf=await AC().decodeAudioData(rec.raw.slice(0));p.raw=rec.raw}catch(e){}}
+        else if(rec.syn&&SYN[k]){p.buf=SYN[k].buf;p.syn=k}
+      } else if(n===0&&SYN[k]){
+        p.buf=SYN[k].buf;p.name=SYN[k].name;p.syn=k;
+      }
+      paint(k);
+    }
+  }
+  select(sel||"Q");
+}
+
+function initRealtime(){
+  if(!sb) return;
+  sb.channel("pads-sync")
+    .on("postgres_changes", {event:"*", schema:"public", table:"pads"}, payload=>{
+      const rec=payload.new;
+      if(!rec || !rec.id) return;
+      const bank=Number(rec.id[0]);
+      const k=rec.id.slice(1);
+      if(bank===cur && pads[k]) applyCloudRecord(k, rec, bank);
+    })
+    .subscribe();
+}
+
 function buildTabs(){const t=document.getElementById("tabs");["A","B","C","D"].forEach((l,i)=>{const b=document.createElement("button");b.className="btn tab";b.textContent="ชุด "+l;b.onclick=()=>switchBank(i);t.appendChild(b)})}
 async function devices(ask){try{if(ask){const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop())}
   const l=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="audiooutput");
@@ -197,7 +352,7 @@ async function devices(ask){try{if(ask){const s=await navigator.mediaDevices.get
 out.onchange=async()=>{try{await AC().setSinkId(out.value||"")}catch(e){alert("เบราว์เซอร์นี้ยังเลือกอุปกรณ์เสียงออกไม่ได้ ลองใช้ Chrome หรือ Edge บนคอม")}};
 devs.onclick=()=>devices(true);
 render();defaults();Object.keys(pads).forEach(k=>{if(pads[k].buf)SYN[k]={buf:pads[k].buf,name:pads[k].name};paint(k)});
-buildTabs();devices();openDb().then(d=>{db=d;switchBank(0)});
+buildTabs();devices();initRealtime();openDb().then(d=>{db=d;switchBank(0)});
 </script>
 </body>
 </html>

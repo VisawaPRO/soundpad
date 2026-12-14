@@ -29,6 +29,15 @@ button,select,input{font:inherit;color:inherit}
 .tabs{display:flex;width:max-content;max-width:100%;background:var(--edge);padding:4px;border-radius:999px;gap:2px;margin-bottom:12px}
 .tabs .tab{border:0;background:transparent;box-shadow:none;border-radius:999px;padding:7px 18px;color:var(--mut)}
 .tabs .tab.cur{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.now{display:none;flex-wrap:wrap;gap:8px;align-items:center;background:var(--panel);border-radius:18px;padding:10px 14px;margin-bottom:12px;box-shadow:var(--sh);font-size:.82rem}
+.now.show{display:flex}
+.now>b{color:var(--mut);margin-right:2px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--pad);border:1.5px solid var(--edge);border-radius:999px;padding:4px 6px 4px 10px}
+.chip.fading{opacity:.7;border-style:dashed}
+.chip .ck{font-weight:800;color:var(--acc)}
+.chip button{border:0;border-radius:999px;padding:3px 9px;font-size:.75rem;cursor:pointer;background:var(--panel);border:1px solid var(--edge)}
+.chip button:hover{border-color:var(--acc)}
+.chip button.x{background:var(--on);color:#fff;border-color:var(--on)}
 .board{background:var(--panel);border-radius:24px;padding:18px;overflow-x:auto;box-shadow:var(--sh)}
 .row{display:flex;gap:10px;margin-bottom:10px;width:max-content}
 .row:last-child{margin-bottom:0}
@@ -45,6 +54,8 @@ button,select,input{font:inherit;color:inherit}
 .pad.on{background:var(--c,var(--acc));border-color:var(--c,var(--acc));transform:scale(.95);box-shadow:0 0 0 4px color-mix(in srgb,var(--c,var(--acc)) 28%,transparent),0 10px 28px color-mix(in srgb,var(--c,var(--acc)) 55%,transparent)}
 .pad.on .k,.pad.on .n{color:#fff}
 .pad.on::after{background:#fff;box-shadow:0 0 10px #fff}
+.pad.fading{border-color:var(--c,var(--acc));background:color-mix(in srgb,var(--c,var(--acc)) 22%,var(--pad));animation:fadePulse .55s infinite alternate}
+@keyframes fadePulse{from{opacity:1}to{opacity:.45}}
 .pad:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 .ed{margin-top:14px;background:var(--panel);border-radius:24px;padding:20px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));align-items:end;box-shadow:var(--sh)}
 .ed h2{grid-column:1/-1;margin:0;font-size:1.05rem}
@@ -57,12 +68,12 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 .hint{grid-column:1/-1;margin:0;color:var(--mut);font-size:.82rem;line-height:1.6}
 #out{max-width:100%}
 .wave{grid-column:1/-1;display:grid;gap:10px}.wave canvas{width:100%;height:110px;background:var(--pad);border-radius:16px;touch-action:none;cursor:ew-resize}.wt{display:flex;justify-content:space-between;font-size:.82rem;color:var(--mut)}.wt b{color:var(--ink)}.wbtn{display:flex;gap:8px;flex-wrap:wrap}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
 <body>
 <h1>Keypad Soundboard</h1>
-<p class="sub">กดปุ่มบนคีย์บอร์ดเพื่อเล่นเสียง (กดซ้ำที่เสียงที่เปิดอยู่เพื่อค่อยๆ เฟดลง) ลากไฟล์เสียง (mp3, wav, ogg) มาวางบนปุ่มเพื่อกำหนดเสียงให้ปุ่มนั้น หรือกดเลือกปุ่มแล้วโหลดไฟล์</p>
+<p class="sub">กดปุ่มเพื่อเล่นเสียง กดซ้ำที่เสียงเดิมเพื่อค่อยๆ เฟดลง (กดอีกครั้งขณะเฟดเพื่อปิดทันที) หรือปิดแยกทีละตัวจากแถบเสียงที่กำลังเล่น</p>
 <div class="bar">
   <button class="btn stop" id="stopAll">หยุดทุกเสียง (Esc)</button>
   <button class="btn" id="theme">สลับโหมดมืด/สว่าง</button>
@@ -71,6 +82,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
   <span class="status" id="syncStatus">กำลังเตรียมระบบ...</span>
 </div>
 <div class="tabs" id="tabs"></div>
+<div class="now" id="now"></div>
 <div class="board" id="board"></div>
 <div class="ed" id="ed">
   <h2 id="edTitle">เลือกปุ่มเพื่อตั้งค่า</h2>
@@ -96,6 +108,7 @@ const SUPABASE_KEY = "sb_publishable_ONGOBZOcur2lhYfjqs6fug_17SduYEc";
 const useCloud = SUPABASE_URL.startsWith("http") && !SUPABASE_URL.includes("ใส่_");
 const sb = useCloud && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 const syncStatus = document.getElementById("syncStatus");
+const nowEl = document.getElementById("now");
 const audioCache = new Map();
 const saveTimers = {};
 
@@ -127,7 +140,7 @@ function render(){
   board.innerHTML="";
   ROWS.forEach((r,ri)=>{const row=document.createElement("div");row.className="row";row.style.marginLeft=ri*18+"px";
     r.split("").forEach(k=>{
-      const p=pads[k]||(pads[k]={k,buf:null,raw:null,url:null,syn:null,name:"",mode:"once",vol:.8,fi:0,fo:0,ts:0,te:1,src:null,fading:null});
+      const p=pads[k]||(pads[k]={k,buf:null,raw:null,url:null,syn:null,name:"",mode:"once",vol:.8,fi:0,fo:0,ts:0,te:1,src:null});
       const el=document.createElement("button");el.className="pad";el.dataset.k=k;
       el.innerHTML=`<span class="k">${k}</span><span class="n"></span>`;
       el.onpointerdown=e=>{e.preventDefault();select(k);down(k)};
@@ -141,54 +154,88 @@ function render(){
 function paint(k){const p=pads[k];p.el.classList.toggle("has",!!p.buf);p.el.classList.toggle("sel",sel===k);
   p.el.querySelector(".n").textContent=p.name||(p.buf?"":"ว่าง")}
 
+function renderActive(){
+  const active=Object.keys(pads).filter(k=>pads[k].src);
+  nowEl.classList.toggle("show",active.length>0);
+  if(!active.length){nowEl.innerHTML="";return}
+  nowEl.innerHTML="<b>กำลังเล่น:</b>";
+  active.forEach(k=>{
+    const p=pads[k],fading=p.src&&p.src.fading;
+    const chip=document.createElement("span");
+    chip.className="chip"+(fading?" fading":"");
+    const label=document.createElement("span");
+    label.innerHTML=`<span class="ck">${k}</span> ${p.name||"เสียง"}`;
+    chip.appendChild(label);
+    if(!fading){
+      const bFade=document.createElement("button");
+      bFade.textContent="Fade";
+      bFade.title="ค่อยๆ เฟดเสียงนี้ลง";
+      bFade.onclick=()=>stop(k,p.fo>0?p.fo:0.8);
+      chip.appendChild(bFade);
+    }
+    const bStop=document.createElement("button");
+    bStop.className="x";
+    bStop.textContent="✕";
+    bStop.title="ปิดเสียงนี้ทันที";
+    bStop.onclick=()=>stop(k,0);
+    chip.appendChild(bStop);
+    nowEl.appendChild(chip);
+  });
+}
+
 function select(k){const old=sel;sel=k;if(old)paint(old);paint(k);const p=pads[k];
   document.getElementById("edTitle").textContent="ปุ่ม "+k;
   fName.value=p.name;fMode.value=p.mode;fVol.value=p.vol;fFi.value=p.fi;fFo.value=p.fo;vFi.textContent=p.fi;vFo.textContent=p.fo;drawWave()}
 
-function stopFading(p){
-  if(!p.fading)return;
-  p.fading.forEach(o=>{try{o.s.stop()}catch(e){}});
-  p.fading.clear();
-}
-
 function play(k){const p=pads[k];if(!p.buf)return;const c=AC();if(c.state==="suspended")c.resume();
-  stop(k,0);stopFading(p);
+  stop(k,0);
   const s=c.createBufferSource(),g=c.createGain();s.buffer=p.buf;s.loop=p.mode==="loop";g.gain.value=p.vol;
   if(p.fi>0){g.gain.setValueAtTime(0,c.currentTime);g.gain.linearRampToValueAtTime(p.vol,c.currentTime+p.fi)}
   s.connect(g).connect(c.destination);
-  const o={s,g};
+  const o={s,g,fading:false};
   s.onended=()=>{
-    if(p.src===o){p.src=null;p.el.classList.remove("on")}
-    if(p.fading)p.fading.delete(o);
+    if(p.src===o){
+      p.src=null;
+      p.el.classList.remove("on","fading");
+      renderActive();
+    }
   };
   const D=p.buf.duration,a=D*p.ts,b=D*p.te,d=b-a;
   if(s.loop){s.loopStart=a;s.loopEnd=b;s.start(0,a)}else s.start(0,a,d);
   if(!s.loop&&p.fo>0){const t=c.currentTime,f=Math.min(p.fo,d);g.gain.setValueAtTime(p.vol,t+d-f);g.gain.linearRampToValueAtTime(0,t+d)}
-  p.src=o;p.el.classList.add("on")}
+  p.src=o;p.el.classList.remove("fading");p.el.classList.add("on");renderActive()}
 
 function stop(k,fade){const p=pads[k],o=p.src;if(!o)return;
-  p.src=null;p.el.classList.remove("on");
   const dur=typeof fade==="number"&&fade>0?fade:(fade?p.fo:0);
-  if(dur>0){
+  if(dur>0 && !o.fading){
+    o.fading=true;
+    p.el.classList.remove("on");
+    p.el.classList.add("fading");
     const c=AC(),t=c.currentTime;
     if(o.g.gain.cancelAndHoldAtTime)o.g.gain.cancelAndHoldAtTime(t);
     else{o.g.gain.cancelScheduledValues(t);o.g.gain.setValueAtTime(o.g.gain.value,t)}
     o.g.gain.linearRampToValueAtTime(0,t+dur);
-    if(!p.fading)p.fading=new Set();
-    p.fading.add(o);
     try{o.s.stop(t+dur+.02)}catch(e){}
+    renderActive();
   }else{
+    p.src=null;
+    p.el.classList.remove("on","fading");
     try{o.s.stop()}catch(e){}
+    renderActive();
   }
 }
 
 function down(k){
   const p=pads[k];
-  if(p.src)stop(k,p.fo>0?p.fo:0.8);
-  else play(k);
+  if(p.src){
+    if(p.src.fading)stop(k,0);
+    else stop(k,p.fo>0?p.fo:0.8);
+  }else{
+    play(k);
+  }
 }
 function up(k){if(pads[k].mode==="hold")stop(k,pads[k].fo);
-  if(pads[k].mode==="once"&&!pads[k].src)pads[k].el.classList.remove("on")}
+  if(pads[k].mode==="once"&&!pads[k].src)pads[k].el.classList.remove("on","fading")}
 
 async function fetchAudio(url){
   if(audioCache.has(url)) return audioCache.get(url);
@@ -230,9 +277,9 @@ async function loadFile(k,f){
   }
 }
 
-fName.oninput=()=>{if(sel){pads[sel].name=fName.value;paint(sel);save(sel)}};
+fName.oninput=()=>{if(sel){pads[sel].name=fName.value;paint(sel);renderActive();save(sel)}};
 fMode.onchange=()=>{if(sel){pads[sel].mode=fMode.value;save(sel,true)}};
-fVol.oninput=()=>{if(!sel)return;const p=pads[sel];p.vol=+fVol.value;if(p.src)p.src.g.gain.value=p.vol};
+fVol.oninput=()=>{if(!sel)return;const p=pads[sel];p.vol=+fVol.value;if(p.src&&!p.src.fading)p.src.g.gain.value=p.vol};
 fVol.onchange=()=>{if(sel)save(sel,true)};
 fFi.oninput=()=>{if(sel){pads[sel].fi=+fFi.value;vFi.textContent=fFi.value}};
 fFo.oninput=()=>{if(sel){pads[sel].fo=+fFo.value;vFo.textContent=fFo.value}};
@@ -255,8 +302,12 @@ prev.onclick=()=>{if(sel)play(sel)};
 addEventListener("resize",drawWave);
 load.onclick=()=>{if(sel)file.click()};
 file.onchange=()=>{if(sel&&file.files[0])loadFile(sel,file.files[0]);file.value=""};
-clear.onclick=()=>{if(!sel)return;const p=pads[sel];stop(sel,0);stopFading(p);p.buf=null;p.raw=null;p.url=null;p.syn=null;p.ts=0;p.te=1;p.name="";paint(sel);save(sel,true);select(sel)};
-const stopAll=()=>Object.keys(pads).forEach(k=>{if(pads[k].src)stop(k,pads[k].fo>0?pads[k].fo:0.5);else stopFading(pads[k])});
+clear.onclick=()=>{if(!sel)return;const p=pads[sel];stop(sel,0);p.buf=null;p.raw=null;p.url=null;p.syn=null;p.ts=0;p.te=1;p.name="";paint(sel);save(sel,true);select(sel)};
+const stopAll=()=>{
+  const keys=Object.keys(pads).filter(k=>pads[k].src);
+  const anyPlaying=keys.some(k=>!pads[k].src.fading);
+  keys.forEach(k=>stop(k,anyPlaying?(pads[k].fo>0?pads[k].fo:0.5):0));
+};
 document.getElementById("stopAll").onclick=stopAll;
 document.getElementById("theme").onclick=()=>{const r=document.documentElement,d=matchMedia("(prefers-color-scheme: dark)").matches;
   const cur=r.dataset.theme||(d?"dark":"light");r.dataset.theme=cur==="dark"?"light":"dark";drawWave()};
@@ -322,7 +373,7 @@ async function applyCloudRecord(k, rec, bankIndex){
 }
 
 async function switchBank(n){
-  stopAll();cur=n;
+  Object.keys(pads).forEach(k=>stop(k,0));cur=n;
   document.querySelectorAll(".tab").forEach((t,i)=>t.classList.toggle("cur",i===n));
   for(const k of Object.keys(pads)){
     const p=pads[k];

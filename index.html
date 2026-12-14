@@ -62,7 +62,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
 </head>
 <body>
 <h1>Keypad Soundboard</h1>
-<p class="sub">กดปุ่มบนคีย์บอร์ดเพื่อเล่นเสียง ลากไฟล์เสียง (mp3, wav, ogg) มาวางบนปุ่มเพื่อกำหนดเสียงให้ปุ่มนั้น หรือกดเลือกปุ่มแล้วโหลดไฟล์</p>
+<p class="sub">กดปุ่มบนคีย์บอร์ดเพื่อเล่นเสียง (กดซ้ำที่เสียงที่เปิดอยู่เพื่อค่อยๆ เฟดลง) ลากไฟล์เสียง (mp3, wav, ogg) มาวางบนปุ่มเพื่อกำหนดเสียงให้ปุ่มนั้น หรือกดเลือกปุ่มแล้วโหลดไฟล์</p>
 <div class="bar">
   <button class="btn stop" id="stopAll">หยุดทุกเสียง (Esc)</button>
   <button class="btn" id="theme">สลับโหมดมืด/สว่าง</button>
@@ -127,7 +127,7 @@ function render(){
   board.innerHTML="";
   ROWS.forEach((r,ri)=>{const row=document.createElement("div");row.className="row";row.style.marginLeft=ri*18+"px";
     r.split("").forEach(k=>{
-      const p=pads[k]||(pads[k]={k,buf:null,raw:null,url:null,syn:null,name:"",mode:"once",vol:.8,fi:0,fo:0,ts:0,te:1,src:null});
+      const p=pads[k]||(pads[k]={k,buf:null,raw:null,url:null,syn:null,name:"",mode:"once",vol:.8,fi:0,fo:0,ts:0,te:1,src:null,fading:null});
       const el=document.createElement("button");el.className="pad";el.dataset.k=k;
       el.innerHTML=`<span class="k">${k}</span><span class="n"></span>`;
       el.onpointerdown=e=>{e.preventDefault();select(k);down(k)};
@@ -145,15 +145,49 @@ function select(k){const old=sel;sel=k;if(old)paint(old);paint(k);const p=pads[k
   document.getElementById("edTitle").textContent="ปุ่ม "+k;
   fName.value=p.name;fMode.value=p.mode;fVol.value=p.vol;fFi.value=p.fi;fFo.value=p.fo;vFi.textContent=p.fi;vFo.textContent=p.fo;drawWave()}
 
+function stopFading(p){
+  if(!p.fading)return;
+  p.fading.forEach(o=>{try{o.s.stop()}catch(e){}});
+  p.fading.clear();
+}
+
 function play(k){const p=pads[k];if(!p.buf)return;const c=AC();if(c.state==="suspended")c.resume();
-  stop(k);const s=c.createBufferSource(),g=c.createGain();s.buffer=p.buf;s.loop=p.mode==="loop";g.gain.value=p.vol;if(p.fi>0){g.gain.setValueAtTime(0,c.currentTime);g.gain.linearRampToValueAtTime(p.vol,c.currentTime+p.fi)}
-  s.connect(g).connect(c.destination);s.onended=()=>{if(p.src&&p.src.s===s){p.src=null;p.el.classList.remove("on")}};
-  const D=p.buf.duration,a=D*p.ts,b=D*p.te,d=b-a;if(s.loop){s.loopStart=a;s.loopEnd=b;s.start(0,a)}else s.start(0,a,d);if(!s.loop&&p.fo>0){const t=c.currentTime,f=Math.min(p.fo,d);g.gain.setValueAtTime(p.vol,t+d-f);g.gain.linearRampToValueAtTime(0,t+d)}p.src={s,g};p.el.classList.add("on")}
-function stop(k,fade){const p=pads[k],o=p.src;if(!o)return;p.src=null;p.el.classList.remove("on");
-  if(fade&&p.fo>0){const c=AC(),t=c.currentTime;o.g.gain.cancelScheduledValues(t);o.g.gain.setValueAtTime(o.g.gain.value,t);o.g.gain.linearRampToValueAtTime(0,t+p.fo);try{o.s.stop(t+p.fo+.02)}catch(e){}}
-  else{try{o.s.stop()}catch(e){}}}
-function down(k){const p=pads[k];if(p.mode==="loop"&&p.src)stop(k,1);else play(k)}
-function up(k){if(pads[k].mode==="hold")stop(k,1);
+  stop(k,0);stopFading(p);
+  const s=c.createBufferSource(),g=c.createGain();s.buffer=p.buf;s.loop=p.mode==="loop";g.gain.value=p.vol;
+  if(p.fi>0){g.gain.setValueAtTime(0,c.currentTime);g.gain.linearRampToValueAtTime(p.vol,c.currentTime+p.fi)}
+  s.connect(g).connect(c.destination);
+  const o={s,g};
+  s.onended=()=>{
+    if(p.src===o){p.src=null;p.el.classList.remove("on")}
+    if(p.fading)p.fading.delete(o);
+  };
+  const D=p.buf.duration,a=D*p.ts,b=D*p.te,d=b-a;
+  if(s.loop){s.loopStart=a;s.loopEnd=b;s.start(0,a)}else s.start(0,a,d);
+  if(!s.loop&&p.fo>0){const t=c.currentTime,f=Math.min(p.fo,d);g.gain.setValueAtTime(p.vol,t+d-f);g.gain.linearRampToValueAtTime(0,t+d)}
+  p.src=o;p.el.classList.add("on")}
+
+function stop(k,fade){const p=pads[k],o=p.src;if(!o)return;
+  p.src=null;p.el.classList.remove("on");
+  const dur=typeof fade==="number"&&fade>0?fade:(fade?p.fo:0);
+  if(dur>0){
+    const c=AC(),t=c.currentTime;
+    if(o.g.gain.cancelAndHoldAtTime)o.g.gain.cancelAndHoldAtTime(t);
+    else{o.g.gain.cancelScheduledValues(t);o.g.gain.setValueAtTime(o.g.gain.value,t)}
+    o.g.gain.linearRampToValueAtTime(0,t+dur);
+    if(!p.fading)p.fading=new Set();
+    p.fading.add(o);
+    try{o.s.stop(t+dur+.02)}catch(e){}
+  }else{
+    try{o.s.stop()}catch(e){}
+  }
+}
+
+function down(k){
+  const p=pads[k];
+  if(p.src)stop(k,p.fo>0?p.fo:0.8);
+  else play(k);
+}
+function up(k){if(pads[k].mode==="hold")stop(k,pads[k].fo);
   if(pads[k].mode==="once"&&!pads[k].src)pads[k].el.classList.remove("on")}
 
 async function fetchAudio(url){
@@ -221,8 +255,8 @@ prev.onclick=()=>{if(sel)play(sel)};
 addEventListener("resize",drawWave);
 load.onclick=()=>{if(sel)file.click()};
 file.onchange=()=>{if(sel&&file.files[0])loadFile(sel,file.files[0]);file.value=""};
-clear.onclick=()=>{if(!sel)return;const p=pads[sel];stop(sel);p.buf=null;p.raw=null;p.url=null;p.syn=null;p.ts=0;p.te=1;p.name="";paint(sel);save(sel,true);select(sel)};
-const stopAll=()=>Object.keys(pads).forEach(k=>stop(k,1));
+clear.onclick=()=>{if(!sel)return;const p=pads[sel];stop(sel,0);stopFading(p);p.buf=null;p.raw=null;p.url=null;p.syn=null;p.ts=0;p.te=1;p.name="";paint(sel);save(sel,true);select(sel)};
+const stopAll=()=>Object.keys(pads).forEach(k=>{if(pads[k].src)stop(k,pads[k].fo>0?pads[k].fo:0.5);else stopFading(pads[k])});
 document.getElementById("stopAll").onclick=stopAll;
 document.getElementById("theme").onclick=()=>{const r=document.documentElement,d=matchMedia("(prefers-color-scheme: dark)").matches;
   const cur=r.dataset.theme||(d?"dark":"light");r.dataset.theme=cur==="dark"?"light":"dark";drawWave()};

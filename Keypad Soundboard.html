@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Keypad Soundboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9ebf3;--panel:#fff;--ink:#141a2e;--mut:#6a7188;--pad:#f3f4f9;--edge:#dde0ec;--acc:#6c4bff;--on:#ff5d73;--sh:0 1px 2px rgba(20,26,50,.06),0 12px 32px rgba(20,26,50,.07);
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c0e16;--panel:#151926;--ink:#eef0f8;--mut:#8f98b2;--pad:#1d2233;--edge:#2a3048;--sh:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.35)}}
+:root[data-theme="dark"]{--bg:#0c0e16;--panel:#151926;--ink:#eef0f8;--mut:#8f98b2;--pad:#1d2233;--edge:#2a3048;--sh:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.35)}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans Thai",system-ui,sans-serif;padding:20px 16px 40px;min-height:100vh}
+body>*{max-width:1000px;margin-left:auto;margin-right:auto}
+h1{font-size:1.7rem;margin:0 0 6px;font-weight:800;letter-spacing:-.01em}
+.sub{color:var(--mut);margin:0 auto 18px;font-size:.92rem;line-height:1.6}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+button,select,input{font:inherit;color:inherit}
+.btn{background:var(--panel);border:1px solid var(--edge);border-radius:999px;padding:9px 16px;cursor:pointer;box-shadow:var(--sh);transition:border-color .15s,transform .1s}
+.btn:hover{border-color:var(--acc)}.btn:active{transform:scale(.97)}
+.btn.stop{background:var(--on);color:#fff;border-color:var(--on);font-weight:600}
+.btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.tabs{display:flex;width:max-content;max-width:100%;background:var(--edge);padding:4px;border-radius:999px;gap:2px;margin-bottom:12px}
+.tabs .tab{border:0;background:transparent;box-shadow:none;border-radius:999px;padding:7px 18px;color:var(--mut)}
+.tabs .tab.cur{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.board{background:var(--panel);border-radius:24px;padding:18px;overflow-x:auto;box-shadow:var(--sh)}
+.row{display:flex;gap:10px;margin-bottom:10px;width:max-content}
+.row:last-child{margin-bottom:0}
+.row:nth-child(1){--c:#ff5d73}.row:nth-child(2){--c:#ff9f1c}.row:nth-child(3){--c:#12b5a6}.row:nth-child(4){--c:#6c4bff}
+.pad{width:76px;height:76px;border-radius:18px;border:1.5px solid var(--edge);background:var(--pad);position:relative;cursor:pointer;padding:9px 10px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;transition:transform .08s,box-shadow .15s,background .1s;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.pad::after{content:"";position:absolute;top:10px;right:10px;width:7px;height:7px;border-radius:50%;background:var(--edge)}
+.pad .k{font-weight:800;font-size:1.2rem;line-height:1;color:var(--mut)}
+.pad .n{font-size:.68rem;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}
+.pad.has .k{color:var(--c,var(--acc))}
+.pad.has::after{background:var(--c,var(--acc));box-shadow:0 0 8px var(--c,var(--acc))}
+.pad:hover{border-color:var(--c,var(--acc))}
+.pad.sel{border-color:var(--ink);box-shadow:0 0 0 3px var(--panel),0 0 0 5px var(--ink)}
+.pad.drop{border-style:dashed;border-color:var(--c,var(--acc));background:color-mix(in srgb,var(--c,var(--acc)) 14%,var(--pad))}
+.pad.on{background:var(--c,var(--acc));border-color:var(--c,var(--acc));transform:scale(.95);box-shadow:0 0 0 4px color-mix(in srgb,var(--c,var(--acc)) 28%,transparent),0 10px 28px color-mix(in srgb,var(--c,var(--acc)) 55%,transparent)}
+.pad.on .k,.pad.on .n{color:#fff}
+.pad.on::after{background:#fff;box-shadow:0 0 10px #fff}
+.pad:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.ed{margin-top:14px;background:var(--panel);border-radius:24px;padding:20px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));align-items:end;box-shadow:var(--sh)}
+.ed h2{grid-column:1/-1;margin:0;font-size:1.05rem}
+label{display:grid;gap:6px;font-size:.82rem;color:var(--mut)}
+label b{color:var(--ink)}
+input[type=text],select{background:var(--pad);border:1.5px solid var(--edge);border-radius:12px;padding:10px 12px;color:var(--ink)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:99px;background:var(--edge);margin:10px 0}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--acc);border:3px solid var(--panel);box-shadow:0 1px 5px rgba(0,0,0,.35);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--acc);border:3px solid var(--panel);cursor:pointer}
+.hint{grid-column:1/-1;margin:0;color:var(--mut);font-size:.82rem;line-height:1.6}
+#out{max-width:100%}
+.wave{grid-column:1/-1;display:grid;gap:10px}.wave canvas{width:100%;height:110px;background:var(--pad);border-radius:16px;touch-action:none;cursor:ew-resize}.wt{display:flex;justify-content:space-between;font-size:.82rem;color:var(--mut)}.wt b{color:var(--ink)}.wbtn{display:flex;gap:8px;flex-wrap:wrap}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<h1>Keypad Soundboard</h1>
+<p class="sub">กดปุ่มบนคีย์บอร์ดเพื่อเล่นเสียง ลากไฟล์เสียง (mp3, wav, ogg) มาวางบนปุ่มเพื่อกำหนดเสียงให้ปุ่มนั้น หรือกดเลือกปุ่มแล้วโหลดไฟล์</p>
+<div class="bar">
+  <button class="btn stop" id="stopAll">หยุดทุกเสียง (Esc)</button>
+  <button class="btn" id="theme">สลับโหมดมืด/สว่าง</button>
+  <select id="out" title="อุปกรณ์เสียงออก"><option value="">เสียงออก: ค่าเริ่มต้น</option></select>
+  <button class="btn" id="devs">แสดงชื่ออุปกรณ์</button>
+</div>
+<div class="tabs" id="tabs"></div>
+<div class="board" id="board"></div>
+<div class="ed" id="ed">
+  <h2 id="edTitle">เลือกปุ่มเพื่อตั้งค่า</h2>
+  <label>ชื่อเสียง<input type="text" id="fName" maxlength="24"></label>
+  <label>โหมดการเล่น
+    <select id="fMode"><option value="once">เล่นครั้งเดียว</option><option value="loop">วนซ้ำ (กดเปิด/ปิด)</option><option value="hold">เล่นขณะกดค้าง</option></select>
+  </label>
+  <label>ระดับเสียง<input type="range" id="fVol" min="0" max="1" step="0.01" value="0.8"></label>
+  <label>เฟดเข้า (ค่อยๆ ดังขึ้น) <b id="vFi">0</b> วินาที<input type="range" id="fFi" min="0" max="5" step="0.1" value="0"></label>
+  <label>เฟดออก (ค่อยๆ เบาลง) <b id="vFo">0</b> วินาที<input type="range" id="fFo" min="0" max="5" step="0.1" value="0"></label>
+  <div class="wave"><label>ตัดช่วงเสียง (ลากจุดเริ่มและจุดจบบนคลื่นเสียง)</label><canvas id="wv"></canvas><div class="wt"><span>เริ่ม <b id="vTs">0.00</b> วิ</span><span>ยาว <b id="vTl">0.00</b> วิ</span><span>จบ <b id="vTe">0.00</b> วิ</span></div><div class="wbtn"><button class="btn" id="prev">ฟังช่วงที่เลือก</button><button class="btn" id="rst">รีเซ็ตช่วง</button></div></div>
+  <button class="btn" id="load">โหลดไฟล์เสียง</button>
+  <button class="btn" id="clear">ล้างเสียงปุ่มนี้</button>
+  <input type="file" id="file" accept="audio/*" hidden>
+  <p class="hint">ไฟล์ที่โหลดและการตั้งค่าจะถูกเก็บไว้ในเบราว์เซอร์นี้ (ถ้าเบราว์เซอร์อนุญาต) มี 4 ชุดเสียง A-D ชุด A มีเสียงตัวอย่างที่ปุ่ม Q W E R T และ A-L ถ้าจะส่งเสียงเข้าไมค์ในแอพคุย ให้ติดตั้ง virtual audio cable (เช่น VB-Cable) แล้วเลือกเป็นอุปกรณ์เสียงออก จากนั้นตั้งเป็นไมค์ในแอพนั้น</p>
+</div>
+<script>
+const ROWS=["1234567890","QWERTYUIOP","ASDFGHJKL","ZXCVBNM"];
+let ctx;const AC=()=>ctx||(ctx=new (window.AudioContext||window.webkitAudioContext)());
+const pads={};let sel=null;
+const board=document.getElementById("board");
+
+function mk(len,fn){const c=AC(),b=c.createBuffer(1,Math.floor(c.sampleRate*len),c.sampleRate),d=b.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=fn(i/c.sampleRate,len);return b}
+const noise=()=>Math.random()*2-1;
+const tone=f=>mk(.5,(t,l)=>Math.sin(2*Math.PI*f*t)*Math.exp(-t*6));
+function defaults(){
+  const set=(k,name,buf)=>{pads[k].buf=buf;pads[k].name=name};
+  set("Q","กลอง",mk(.35,(t)=>Math.sin(2*Math.PI*(120*Math.exp(-t*14)+40)*t)*Math.exp(-t*9)));
+  set("W","แสนร์",mk(.25,(t)=>(noise()*.7+Math.sin(2*Math.PI*190*t)*.3)*Math.exp(-t*18)));
+  set("E","ไฮแฮท",mk(.08,(t)=>noise()*Math.exp(-t*60)*.6));
+  set("R","ตบมือ",mk(.3,(t)=>noise()*(Math.exp(-t*30)+.6*Math.exp(-((t-.02)%.03)*80)*Math.exp(-t*12))*.7));
+  set("T","ซอฟต์",mk(.6,(t)=>Math.sin(2*Math.PI*(900-1400*t)*t)*Math.exp(-t*6)));
+  "ASDFGHJKL".split("").forEach((k,i)=>set(k,["โด","เร","มี","ฟา","ซอล","ลา","ที","โด\u2191","เร\u2191"][i],tone([262,294,330,349,392,440,494,523,587][i])));
+}
+
+function render(){
+  board.innerHTML="";
+  ROWS.forEach((r,ri)=>{const row=document.createElement("div");row.className="row";row.style.marginLeft=ri*18+"px";
+    r.split("").forEach(k=>{
+      const p=pads[k]||(pads[k]={k,buf:null,raw:null,syn:null,name:"",mode:"once",vol:.8,fi:0,fo:0,ts:0,te:1,src:null});
+      const el=document.createElement("button");el.className="pad";el.dataset.k=k;
+      el.innerHTML=`<span class="k">${k}</span><span class="n"></span>`;
+      el.onpointerdown=e=>{e.preventDefault();select(k);down(k)};
+      el.onpointerup=el.onpointerleave=()=>up(k);
+      el.ondragover=e=>{e.preventDefault();el.classList.add("drop")};
+      el.ondragleave=()=>el.classList.remove("drop");
+      el.ondrop=e=>{e.preventDefault();el.classList.remove("drop");const f=e.dataTransfer.files[0];if(f){select(k);loadFile(k,f)}};
+      p.el=el;row.appendChild(el)});
+    board.appendChild(row)});
+}
+function paint(k){const p=pads[k];p.el.classList.toggle("has",!!p.buf);p.el.classList.toggle("sel",sel===k);
+  p.el.querySelector(".n").textContent=p.name||(p.buf?"":"ว่าง")}
+
+function select(k){const old=sel;sel=k;if(old)paint(old);paint(k);const p=pads[k];
+  document.getElementById("edTitle").textContent="ปุ่ม "+k;
+  fName.value=p.name;fMode.value=p.mode;fVol.value=p.vol;fFi.value=p.fi;fFo.value=p.fo;vFi.textContent=p.fi;vFo.textContent=p.fo;drawWave()}
+
+function play(k){const p=pads[k];if(!p.buf)return;const c=AC();if(c.state==="suspended")c.resume();
+  stop(k);const s=c.createBufferSource(),g=c.createGain();s.buffer=p.buf;s.loop=p.mode==="loop";g.gain.value=p.vol;if(p.fi>0){g.gain.setValueAtTime(0,c.currentTime);g.gain.linearRampToValueAtTime(p.vol,c.currentTime+p.fi)}
+  s.connect(g).connect(c.destination);s.onended=()=>{if(p.src&&p.src.s===s){p.src=null;p.el.classList.remove("on")}};
+  const D=p.buf.duration,a=D*p.ts,b=D*p.te,d=b-a;if(s.loop){s.loopStart=a;s.loopEnd=b;s.start(0,a)}else s.start(0,a,d);if(!s.loop&&p.fo>0){const t=c.currentTime,f=Math.min(p.fo,d);g.gain.setValueAtTime(p.vol,t+d-f);g.gain.linearRampToValueAtTime(0,t+d)}p.src={s,g};p.el.classList.add("on")}
+function stop(k,fade){const p=pads[k],o=p.src;if(!o)return;p.src=null;p.el.classList.remove("on");
+  if(fade&&p.fo>0){const c=AC(),t=c.currentTime;o.g.gain.cancelScheduledValues(t);o.g.gain.setValueAtTime(o.g.gain.value,t);o.g.gain.linearRampToValueAtTime(0,t+p.fo);try{o.s.stop(t+p.fo+.02)}catch(e){}}
+  else{try{o.s.stop()}catch(e){}}}
+function down(k){const p=pads[k];if(p.mode==="loop"&&p.src)stop(k,1);else play(k)}
+function up(k){if(pads[k].mode==="hold")stop(k,1);
+  if(pads[k].mode==="once"&&!pads[k].src)pads[k].el.classList.remove("on")}
+
+async function loadFile(k,f){try{const raw=await f.arrayBuffer();const buf=await AC().decodeAudioData(raw.slice(0));
+  const p=pads[k];p.raw=raw;p.syn=null;p.ts=0;p.te=1;p.buf=buf;p.name=f.name.replace(/\.[^.]+$/,"").slice(0,24);paint(k);save(k);if(sel===k)select(k)}
+  catch(e){alert("เปิดไฟล์นี้ไม่ได้ ลองใช้ไฟล์ mp3, wav หรือ ogg")}}
+
+fName.oninput=()=>{if(sel){pads[sel].name=fName.value;paint(sel);save(sel)}};
+fMode.onchange=()=>{if(sel){pads[sel].mode=fMode.value;save(sel)}};
+fVol.oninput=()=>{if(!sel)return;const p=pads[sel];p.vol=+fVol.value;if(p.src)p.src.g.gain.value=p.vol};
+fVol.onchange=()=>{if(sel)save(sel)};
+fFi.oninput=()=>{if(sel){pads[sel].fi=+fFi.value;vFi.textContent=fFi.value}};
+fFo.oninput=()=>{if(sel){pads[sel].fo=+fFo.value;vFo.textContent=fFo.value}};
+fFi.onchange=fFo.onchange=()=>{if(sel)save(sel)};
+function drawWave(){const cv=wv,p=pads[sel],w=cv.clientWidth||600,h=110,r=devicePixelRatio||1;cv.width=w*r;cv.height=h*r;const x=cv.getContext("2d");x.scale(r,r);
+  const st=getComputedStyle(document.documentElement),cs=n=>st.getPropertyValue(n).trim();
+  if(!p||!p.buf){x.fillStyle=cs("--mut");x.font="14px sans-serif";x.textAlign="center";x.fillText("ยังไม่มีเสียงในปุ่มนี้",w/2,h/2);vTs.textContent=vTe.textContent=vTl.textContent="0.00";return}
+  const d=p.buf.getChannelData(0),n=d.length,step=Math.max(1,Math.floor(n/w)),sk=Math.max(1,step>>6);x.fillStyle=cs("--acc");
+  for(let i=0;i<w;i++){let m=0;const o=Math.floor(i*n/w);for(let j=0;j<step;j+=sk){const v=Math.abs(d[o+j]||0);if(v>m)m=v}const hh=Math.max(1,m*h*.45);x.fillRect(i,h/2-hh,1,hh*2)}
+  const a=p.ts*w,b=p.te*w;x.globalAlpha=.75;x.fillStyle=cs("--pad");x.fillRect(0,0,a,h);x.fillRect(b,0,w-b,h);x.globalAlpha=1;
+  x.fillStyle=cs("--ink");x.fillRect(a-1.5,0,3,h);x.fillRect(b-1.5,0,3,h);x.beginPath();x.arc(a,h/2,7,0,7);x.arc(b,h/2,7,0,7);x.fill();
+  const D=p.buf.duration;vTs.textContent=(p.ts*D).toFixed(2);vTe.textContent=(p.te*D).toFixed(2);vTl.textContent=((p.te-p.ts)*D).toFixed(2)}
+let drag=null;
+function mv(e){const p=pads[sel],q=wv.getBoundingClientRect(),f=Math.min(1,Math.max(0,(e.clientX-q.left)/q.width));if(drag==="ts")p.ts=Math.min(f,p.te-.01);else p.te=Math.max(f,p.ts+.01);drawWave()}
+wv.onpointerdown=e=>{const p=pads[sel];if(!p||!p.buf)return;const q=wv.getBoundingClientRect(),f=(e.clientX-q.left)/q.width;drag=Math.abs(f-p.ts)<=Math.abs(f-p.te)?"ts":"te";wv.setPointerCapture(e.pointerId);mv(e)};
+wv.onpointermove=e=>{if(drag)mv(e)};
+wv.onpointerup=()=>{if(drag){drag=null;save(sel)}};
+rst.onclick=()=>{if(sel){pads[sel].ts=0;pads[sel].te=1;drawWave();save(sel)}};
+prev.onclick=()=>{if(sel)play(sel)};
+addEventListener("resize",drawWave);
+load.onclick=()=>{if(sel)file.click()};
+file.onchange=()=>{if(sel&&file.files[0])loadFile(sel,file.files[0]);file.value=""};
+clear.onclick=()=>{if(!sel)return;const p=pads[sel];stop(sel);p.buf=null;p.raw=null;p.syn=null;p.ts=0;p.te=1;p.name="";paint(sel);save(sel);select(sel)};
+const stopAll=()=>Object.keys(pads).forEach(k=>stop(k,1));
+document.getElementById("stopAll").onclick=stopAll;
+document.getElementById("theme").onclick=()=>{const r=document.documentElement,d=matchMedia("(prefers-color-scheme: dark)").matches;
+  const cur=r.dataset.theme||(d?"dark":"light");r.dataset.theme=cur==="dark"?"light":"dark";drawWave()};
+
+const held=new Set();
+addEventListener("keydown",e=>{if(e.target.matches("input,select,textarea")||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.key==="Escape"){stopAll();return}
+  const k=e.key.toUpperCase();if(!pads[k]||k.length!==1||held.has(k))return;held.add(k);select(k);down(k)});
+addEventListener("keyup",e=>{const k=e.key.toUpperCase();held.delete(k);if(pads[k])up(k)});
+
+let cur=0,db=null;
+const SYN={};
+function openDb(){return new Promise(r=>{try{const q=indexedDB.open("kpsb",1);q.onupgradeneeded=()=>q.result.createObjectStore("p");q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}})}
+function idb(mode,fn){return new Promise(r=>{if(!db)return r(null);try{const t=db.transaction("p",mode),q=fn(t.objectStore("p"));t.oncomplete=()=>r(q&&q.result);t.onerror=t.onabort=()=>r(null)}catch(e){r(null)}})}
+function save(k){const p=pads[k];idb("readwrite",s=>s.put({raw:p.raw,name:p.name,mode:p.mode,vol:p.vol,fi:p.fi,fo:p.fo,ts:p.ts,te:p.te,syn:p.syn||null},cur+k))}
+async function switchBank(n){stopAll();cur=n;
+  for(const k of Object.keys(pads)){const p=pads[k];p.buf=null;p.raw=null;p.syn=null;p.name="";p.mode="once";p.vol=.8;p.fi=0;p.fo=0;p.ts=0;p.te=1;
+    const rec=await idb("readonly",s=>s.get(n+k));
+    if(rec){p.name=rec.name||"";p.mode=rec.mode||"once";p.vol=rec.vol??.8;p.fi=rec.fi||0;p.fo=rec.fo||0;p.ts=rec.ts||0;p.te=rec.te==null?1:rec.te;
+      if(rec.raw){try{p.buf=await AC().decodeAudioData(rec.raw.slice(0));p.raw=rec.raw}catch(e){}}
+      else if(rec.syn&&SYN[k]){p.buf=SYN[k].buf;p.syn=k}}
+    else if(n===0&&SYN[k]){p.buf=SYN[k].buf;p.name=SYN[k].name;p.syn=k}
+    paint(k)}
+  document.querySelectorAll(".tab").forEach((t,i)=>t.classList.toggle("cur",i===n));select(sel||"Q")}
+function buildTabs(){const t=document.getElementById("tabs");["A","B","C","D"].forEach((l,i)=>{const b=document.createElement("button");b.className="btn tab";b.textContent="ชุด "+l;b.onclick=()=>switchBank(i);t.appendChild(b)})}
+async function devices(ask){try{if(ask){const s=await navigator.mediaDevices.getUserMedia({audio:true});s.getTracks().forEach(t=>t.stop())}
+  const l=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==="audiooutput");
+  out.innerHTML='<option value="">เสียงออก: ค่าเริ่มต้น</option>'+l.map((d,i)=>`<option value="${d.deviceId}">${d.label||"อุปกรณ์ "+(i+1)}</option>`).join("")}catch(e){}}
+out.onchange=async()=>{try{await AC().setSinkId(out.value||"")}catch(e){alert("เบราว์เซอร์นี้ยังเลือกอุปกรณ์เสียงออกไม่ได้ ลองใช้ Chrome หรือ Edge บนคอม")}};
+devs.onclick=()=>devices(true);
+render();defaults();Object.keys(pads).forEach(k=>{if(pads[k].buf)SYN[k]={buf:pads[k].buf,name:pads[k].name};paint(k)});
+buildTabs();devices();openDb().then(d=>{db=d;switchBank(0)});
+</script>
+</body>
+</html>

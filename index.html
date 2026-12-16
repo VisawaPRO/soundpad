@@ -67,7 +67,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;heigh
 input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--acc);border:3px solid var(--panel);cursor:pointer}
 .hint{grid-column:1/-1;margin:0;color:var(--mut);font-size:.82rem;line-height:1.6}
 #out{max-width:100%}
-.wave{grid-column:1/-1;display:grid;gap:10px}.wave canvas{width:100%;height:110px;background:var(--pad);border-radius:16px;touch-action:none;cursor:ew-resize}.wt{display:flex;justify-content:space-between;font-size:.82rem;color:var(--mut)}.wt b{color:var(--ink)}.wbtn{display:flex;gap:8px;flex-wrap:wrap}
+.wave{grid-column:1/-1;display:grid;gap:10px}.wave canvas{width:100%;height:110px;background:var(--pad);border-radius:16px;touch-action:none;cursor:ew-resize}.wt{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:.82rem;color:var(--mut)}.wt b{color:var(--ink)}.wt .cur-pos b{color:var(--on)}.wbtn{display:flex;gap:8px;flex-wrap:wrap}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -93,7 +93,17 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;bac
   <label>ระดับเสียง<input type="range" id="fVol" min="0" max="1" step="0.01" value="0.8"></label>
   <label>เฟดเข้า (ค่อยๆ ดังขึ้น) <b id="vFi">0</b> วินาที<input type="range" id="fFi" min="0" max="5" step="0.1" value="0"></label>
   <label>เฟดออก (ค่อยๆ เบาลง) <b id="vFo">0</b> วินาที<input type="range" id="fFo" min="0" max="5" step="0.1" value="0"></label>
-  <div class="wave"><label>ตัดช่วงเสียง (ลากจุดเริ่มและจุดจบบนคลื่นเสียง)</label><canvas id="wv"></canvas><div class="wt"><span>เริ่ม <b id="vTs">0.00</b> วิ</span><span>ยาว <b id="vTl">0.00</b> วิ</span><span>จบ <b id="vTe">0.00</b> วิ</span></div><div class="wbtn"><button class="btn" id="prev">ฟังช่วงที่เลือก</button><button class="btn" id="rst">รีเซ็ตช่วง</button></div></div>
+  <div class="wave">
+    <label>ตัดช่วงเสียง (ลากจุดเริ่มและจุดจบบนคลื่นเสียง)</label>
+    <canvas id="wv"></canvas>
+    <div class="wt">
+      <span>เริ่ม <b id="vTs">0.00</b> วิ</span>
+      <span class="cur-pos">เล่น <b id="vTp">-</b> วิ</span>
+      <span>ยาว <b id="vTl">0.00</b> วิ</span>
+      <span>จบ <b id="vTe">0.00</b> วิ</span>
+    </div>
+    <div class="wbtn"><button class="btn" id="prev">ฟังช่วงที่เลือก</button><button class="btn" id="rst">รีเซ็ตช่วง</button></div>
+  </div>
   <button class="btn" id="load">โหลดไฟล์เสียง</button>
   <button class="btn" id="clear">ล้างเสียงปุ่มนี้</button>
   <input type="file" id="file" accept="audio/*" hidden>
@@ -111,6 +121,7 @@ const syncStatus = document.getElementById("syncStatus");
 const nowEl = document.getElementById("now");
 const audioCache = new Map();
 const saveTimers = {};
+let rafId = null;
 
 function setStatus(txt, state){
   syncStatus.textContent = txt;
@@ -183,27 +194,46 @@ function renderActive(){
   });
 }
 
+function tick(){
+  drawWave();
+  if(sel && pads[sel] && pads[sel].src){
+    rafId = requestAnimationFrame(tick);
+  } else {
+    rafId = null;
+  }
+}
+
+function startPlayheadLoop(){
+  if(!rafId) rafId = requestAnimationFrame(tick);
+}
+
 function select(k){const old=sel;sel=k;if(old)paint(old);paint(k);const p=pads[k];
   document.getElementById("edTitle").textContent="ปุ่ม "+k;
-  fName.value=p.name;fMode.value=p.mode;fVol.value=p.vol;fFi.value=p.fi;fFo.value=p.fo;vFi.textContent=p.fi;vFo.textContent=p.fo;drawWave()}
+  fName.value=p.name;fMode.value=p.mode;fVol.value=p.vol;fFi.value=p.fi;fFo.value=p.fo;vFi.textContent=p.fi;vFo.textContent=p.fo;
+  drawWave();
+  if(p.src) startPlayheadLoop();
+}
 
 function play(k){const p=pads[k];if(!p.buf)return;const c=AC();if(c.state==="suspended")c.resume();
   stop(k,0);
   const s=c.createBufferSource(),g=c.createGain();s.buffer=p.buf;s.loop=p.mode==="loop";g.gain.value=p.vol;
   if(p.fi>0){g.gain.setValueAtTime(0,c.currentTime);g.gain.linearRampToValueAtTime(p.vol,c.currentTime+p.fi)}
   s.connect(g).connect(c.destination);
-  const o={s,g,fading:false};
+  const D=p.buf.duration,a=D*p.ts,b=D*p.te,d=Math.max(0.001,b-a);
+  const o={s,g,fading:false,startTime:c.currentTime,offset:a,span:d,loop:s.loop};
   s.onended=()=>{
     if(p.src===o){
       p.src=null;
       p.el.classList.remove("on","fading");
       renderActive();
+      if(sel===k) drawWave();
     }
   };
-  const D=p.buf.duration,a=D*p.ts,b=D*p.te,d=b-a;
   if(s.loop){s.loopStart=a;s.loopEnd=b;s.start(0,a)}else s.start(0,a,d);
   if(!s.loop&&p.fo>0){const t=c.currentTime,f=Math.min(p.fo,d);g.gain.setValueAtTime(p.vol,t+d-f);g.gain.linearRampToValueAtTime(0,t+d)}
-  p.src=o;p.el.classList.remove("fading");p.el.classList.add("on");renderActive()}
+  p.src=o;p.el.classList.remove("fading");p.el.classList.add("on");renderActive();
+  if(sel===k) startPlayheadLoop();
+}
 
 function stop(k,fade){const p=pads[k],o=p.src;if(!o)return;
   const dur=typeof fade==="number"&&fade>0?fade:(fade?p.fo:0);
@@ -222,6 +252,7 @@ function stop(k,fade){const p=pads[k],o=p.src;if(!o)return;
     p.el.classList.remove("on","fading");
     try{o.s.stop()}catch(e){}
     renderActive();
+    if(sel===k) drawWave();
   }
 }
 
@@ -284,14 +315,65 @@ fVol.onchange=()=>{if(sel)save(sel,true)};
 fFi.oninput=()=>{if(sel){pads[sel].fi=+fFi.value;vFi.textContent=fFi.value}};
 fFo.oninput=()=>{if(sel){pads[sel].fo=+fFo.value;vFo.textContent=fFo.value}};
 fFi.onchange=fFo.onchange=()=>{if(sel)save(sel,true)};
-function drawWave(){const cv=wv,p=pads[sel],w=cv.clientWidth||600,h=110,r=devicePixelRatio||1;cv.width=w*r;cv.height=h*r;const x=cv.getContext("2d");x.scale(r,r);
+
+function drawWave(){
+  const cv=wv,p=pads[sel],w=cv.clientWidth||600,h=110,r=devicePixelRatio||1;
+  cv.width=w*r;cv.height=h*r;
+  const x=cv.getContext("2d");x.scale(r,r);
   const st=getComputedStyle(document.documentElement),cs=n=>st.getPropertyValue(n).trim();
-  if(!p||!p.buf){x.fillStyle=cs("--mut");x.font="14px sans-serif";x.textAlign="center";x.fillText("ยังไม่มีเสียงในปุ่มนี้",w/2,h/2);vTs.textContent=vTe.textContent=vTl.textContent="0.00";return}
-  const d=p.buf.getChannelData(0),n=d.length,step=Math.max(1,Math.floor(n/w)),sk=Math.max(1,step>>6);x.fillStyle=cs("--acc");
-  for(let i=0;i<w;i++){let m=0;const o=Math.floor(i*n/w);for(let j=0;j<step;j+=sk){const v=Math.abs(d[o+j]||0);if(v>m)m=v}const hh=Math.max(1,m*h*.45);x.fillRect(i,h/2-hh,1,hh*2)}
-  const a=p.ts*w,b=p.te*w;x.globalAlpha=.75;x.fillStyle=cs("--pad");x.fillRect(0,0,a,h);x.fillRect(b,0,w-b,h);x.globalAlpha=1;
-  x.fillStyle=cs("--ink");x.fillRect(a-1.5,0,3,h);x.fillRect(b-1.5,0,3,h);x.beginPath();x.arc(a,h/2,7,0,7);x.arc(b,h/2,7,0,7);x.fill();
-  const D=p.buf.duration;vTs.textContent=(p.ts*D).toFixed(2);vTe.textContent=(p.te*D).toFixed(2);vTl.textContent=((p.te-p.ts)*D).toFixed(2)}
+  if(!p||!p.buf){
+    x.fillStyle=cs("--mut");x.font="14px sans-serif";x.textAlign="center";
+    x.fillText("ยังไม่มีเสียงในปุ่มนี้",w/2,h/2);
+    vTs.textContent=vTe.textContent=vTl.textContent="0.00";
+    vTp.textContent="-";
+    return;
+  }
+  const d=p.buf.getChannelData(0),n=d.length,step=Math.max(1,Math.floor(n/w)),sk=Math.max(1,step>>6);
+  x.fillStyle=cs("--acc");
+  for(let i=0;i<w;i++){
+    let m=0;const o=Math.floor(i*n/w);
+    for(let j=0;j<step;j+=sk){const v=Math.abs(d[o+j]||0);if(v>m)m=v}
+    const hh=Math.max(1,m*h*.45);
+    x.fillRect(i,h/2-hh,1,hh*2);
+  }
+  const a=p.ts*w,b=p.te*w;
+  x.globalAlpha=.75;x.fillStyle=cs("--pad");
+  x.fillRect(0,0,a,h);x.fillRect(b,0,w-b,h);
+  x.globalAlpha=1;
+
+  const D=p.buf.duration;
+  vTs.textContent=(p.ts*D).toFixed(2);
+  vTe.textContent=(p.te*D).toFixed(2);
+  vTl.textContent=((p.te-p.ts)*D).toFixed(2);
+
+  // วาดขีดบอกตำแหน่งที่กำลังเล่น (Playhead)
+  if(p.src && ctx){
+    const elapsed = Math.max(0, ctx.currentTime - p.src.startTime);
+    const posInSpan = p.src.loop ? (elapsed % p.src.span) : Math.min(elapsed, p.src.span);
+    const curSec = p.src.offset + posInSpan;
+    const px = Math.min(w, Math.max(0, (curSec / D) * w));
+
+    x.fillStyle = cs("--on");
+    x.fillRect(px - 1.25, 0, 2.5, h);
+    x.beginPath();
+    x.moveTo(px - 5, 0);
+    x.lineTo(px + 5, 0);
+    x.lineTo(px, 7);
+    x.closePath();
+    x.fill();
+
+    vTp.textContent = curSec.toFixed(2);
+  } else {
+    vTp.textContent = "-";
+  }
+
+  // วาดจุดจับตัดช่วงเสียง (Start / End Handles)
+  x.fillStyle=cs("--ink");
+  x.fillRect(a-1.5,0,3,h);
+  x.fillRect(b-1.5,0,3,h);
+  x.beginPath();x.arc(a,h/2,7,0,7);x.arc(b,h/2,7,0,7);x.fill();
+}
+
 let drag=null;
 function mv(e){const p=pads[sel],q=wv.getBoundingClientRect(),f=Math.min(1,Math.max(0,(e.clientX-q.left)/q.width));if(drag==="ts")p.ts=Math.min(f,p.te-.01);else p.te=Math.max(f,p.ts+.01);drawWave()}
 wv.onpointerdown=e=>{const p=pads[sel];if(!p||!p.buf)return;const q=wv.getBoundingClientRect(),f=(e.clientX-q.left)/q.width;drag=Math.abs(f-p.ts)<=Math.abs(f-p.te)?"ts":"te";wv.setPointerCapture(e.pointerId);mv(e)};
